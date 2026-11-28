@@ -51,7 +51,7 @@ def analyze_resume_with_ai(resume_text, job_description):
     {job_description[:5000]}
     """
 
-    models = ["gemini-3.8-flash", "gemini-3-flash-preview", "gemini-2.5-pro"]
+   models = ["gemini-3-flash-preview", "gemini-3.1-pro-preview", "gemini-3.8-flash"]
     last_error = None
 
     for model_name in models:
