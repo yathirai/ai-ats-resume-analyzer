@@ -59,6 +59,8 @@
             display: inline-block;
         }
     </style>
+    <link rel="manifest" href="/static/manifest.json">
+    <meta name="theme-color" content="#111827">
 </head>
 <body>
     <nav class="navbar navbar-dark py-3 mb-4">
@@ -228,6 +230,11 @@
                 submitBtn.innerText = 'Analyze ATS Match';
             }
         });
+    </script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/static/sw.js');
+        }
     </script>
 </body>
 </html>
