@@ -1,6 +1,5 @@
 import os
 import json
-import time
 from flask import Flask, render_template, request, jsonify
 from pypdf import PdfReader
 from google import genai
@@ -11,7 +10,6 @@ load_dotenv()
 
 app = Flask(__name__)
 
-# Initialize Gemini Client
 api_key = os.getenv("GEMINI_API_KEY")
 client = genai.Client(api_key=api_key) if api_key else None
 
@@ -27,35 +25,8 @@ def extract_text_from_pdf(pdf_file):
     return "\n".join(text).strip()
 
 
-def get_available_models():
-    """Dynamically fetches valid Gemini models for auto-fallback."""
-    preferred = [
-        "gemini-3.8-flash",
-        "gemini-3-flash-preview",
-        "gemini-3.0-flash",
-        "gemini-2.5-pro",
-        "gemini-2.0-flash",
-    ]
-    try:
-        available = [
-            m.name.replace("models/", "")
-            for m in client.models.list()
-            if "generateContent" in getattr(m, "supported_actions", [])
-        ]
-        # Prioritize preferred models, then include any other available flash/pro models
-        ordered = [m for m in preferred if m in available]
-        others = [
-            m for m in available
-            if m not in ordered and ("flash" in m or "pro" in m) and "embedding" not in m
-        ]
-        combined = ordered + others
-        return combined if combined else preferred
-    except Exception:
-        return preferred
-
-
 def analyze_resume_with_ai(resume_text, job_description):
-    """Uses Gemini API with JSON schema & auto-fallback to score the resume."""
+    """Uses Gemini API with fast direct model fallback so Render never times out."""
     prompt = f"""
     You are an expert Technical Recruiter and Applicant Tracking System (ATS).
     Analyze the following Resume against the provided Job Description (JD).
@@ -74,36 +45,31 @@ def analyze_resume_with_ai(resume_text, job_description):
     }}
 
     --- RESUME TEXT ---
-    {resume_text[:12000]}
+    {resume_text[:10000]}
 
     --- JOB DESCRIPTION ---
-    {job_description[:6000]}
+    {job_description[:5000]}
     """
 
-    models = get_available_models()
+    models = ["gemini-3.8-flash", "gemini-3-flash-preview", "gemini-2.5-pro"]
     last_error = None
 
     for model_name in models:
-        for attempt in range(2):
-            try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        temperature=0.2,
-                    ),
-                )
-                return json.loads(response.text)
-            except Exception as e:
-                last_error = str(e)
-                if "503" in last_error or "429" in last_error:
-                    time.sleep(1.5)
-                    continue
-                # If 404 or unsupported model, immediately try the next model in the list
-                break
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.2,
+                ),
+            )
+            return json.loads(response.text)
+        except Exception as e:
+            last_error = str(e)
+            continue
 
-    raise RuntimeError(f"AI service temporarily unavailable: {last_error}")
+    raise RuntimeError(f"AI Error: {last_error}")
 
 
 @app.route("/")
@@ -114,7 +80,7 @@ def index():
 @app.route("/api/analyze", methods=["POST"])
 def analyze():
     if not client:
-        return jsonify({"error": "GEMINI_API_KEY is missing in environment variables."}), 500
+        return jsonify({"error": "GEMINI_API_KEY is missing in Render Environment Variables."}), 500
 
     if "resume" not in request.files:
         return jsonify({"error": "Please upload a PDF resume."}), 400
@@ -131,7 +97,7 @@ def analyze():
     try:
         resume_text = extract_text_from_pdf(resume_file)
         if not resume_text:
-            return jsonify({"error": "Could not extract text from this PDF. Ensure it is not a scanned image."}), 400
+            return jsonify({"error": "Could not extract text from this PDF."}), 400
 
         result = analyze_resume_with_ai(resume_text, job_description)
         return jsonify(result)
